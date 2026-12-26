@@ -1,7 +1,8 @@
 // poc_top.v -- BareMetalMind: CPU/OS-free LLM inference board PoC.
 // Everything is a fixed FSM: boot_dma loads weights/font/token table
 // from raw SD sectors, chat FSM echoes PS/2 input to the framebuffer,
-// byte-level prompt goes to the inference interface (stub tiles in sim),
+// byte-level prompt goes to a tiny model running on actual
+// Piranha cluster/tile RTL in sim (infer_piranha.v),
 // sampled byte tokens are detokenised via the SD-loaded token table and
 // written to the framebuffer. VGA scanout runs throughout.
 `timescale 1ns/1ps
@@ -17,7 +18,9 @@ module poc_top (
     // status / debug
     output wire boot_done, boot_error,
     output reg  [31:0] desc_count,
-    output wire [31:0] weights_bytes
+    output wire [31:0] weights_bytes,
+    output wire [31:0] infer_cycles,
+    output wire [31:0] tokens_generated
 );
     wire sd_req, sd_done, sd_error, sd_ready, sd_bv;
     wire [31:0] sd_sector; wire [7:0] sd_bd; wire [8:0] sd_bi;
@@ -45,11 +48,9 @@ module poc_top (
         .model_id(model_id),.eos_token(eos_token),
         .boot_done(boot_done),.boot_error(boot_error),
         .weights_bytes(weights_bytes));
-    // DDR stand-in for PoC: sink with a checksum so writes are observable.
-    reg [31:0] ddr_checksum;
-    always @(posedge clk or negedge rst_n)
-        if (!rst_n) ddr_checksum<=0;
-        else if (ddr_we) ddr_checksum<=ddr_checksum+{24'b0,ddr_data}+ddr_addr[7:0];
+    // Weights land in the inference wrapper's weight RAM (board build:
+    // DDR3, DMA_W'd into tile BRAM the same way). No checksum sink:
+    // the bytes are the model, and the transcript proves them.
 
     reg [7:0] tok_table [0:255];     // detokenise: token byte -> display byte
     always @(posedge clk) if (tok_we) tok_table[tok_addr]<=tok_data;
@@ -62,12 +63,17 @@ module poc_top (
     reg  inf_prompt_valid, inf_start; reg [7:0] inf_prompt_byte;
     wire desc_valid; wire [31:0] desc_word;
     wire [7:0] inf_token; wire inf_token_valid, inf_busy, inf_done;
-    infer_stub inf(.clk(clk),.rst_n(rst_n),
+    infer_piranha inf(.clk(clk),.rst_n(rst_n),
+        .w_we(ddr_we),.w_addr(ddr_addr),.w_data(ddr_data),
+        .boot_done_in(boot_done),
         .prompt_valid(inf_prompt_valid),.prompt_byte(inf_prompt_byte),
         .start(inf_start),.eos_token(eos_token),
         .desc_valid(desc_valid),.desc_word(desc_word),
         .token(inf_token),.token_valid(inf_token_valid),
-        .busy(inf_busy),.done(inf_done));
+        .busy(inf_busy),.done(inf_done),
+        .infer_cycles(infer_cycles),
+        .tokens_generated(tokens_generated),
+        .desc_error_sticky());
     always @(posedge clk or negedge rst_n)
         if (!rst_n) desc_count<=0;
         else if (desc_valid) desc_count<=desc_count+1;
@@ -89,15 +95,13 @@ module poc_top (
         .generation(md_generation),.wr_req(md_wr_req),
         .wr_sector(md_wr_sector),.wr_index(md_wr_index),
         .wr_byte(md_wr_byte),.wr_done(md_wr_done),.sd_error(sd_error));
-    // framebuffer write mux: timer status writer has priority (row 29,
-    // chat never writes there; collisions only delay a chat char a tick
-    // in the worst case, and chat writes are human-paced)
-    wire fb_we = tim_fb_we | c_fb_we;
-    wire [6:0] fb_col = tim_fb_we ? tim_fb_col : c_fb_col;
-    wire [4:0] fb_row = tim_fb_we ? tim_fb_row : c_fb_row;
-    wire [7:0] fb_char = tim_fb_we ? tim_fb_char : c_fb_char;
+    // framebuffer: chat and timer have separate write ports (dual-port
+    // BRAM); a shared mux dropped chat chars on timer collisions.
     terminal term(.clk(pix_clk),.rst_n(rst_n),
-        .fb_we(fb_we),.fb_col(fb_col),.fb_row(fb_row),.fb_char(fb_char),
+        .fb_we(c_fb_we),.fb_col(c_fb_col),.fb_row(c_fb_row),
+        .fb_char(c_fb_char),
+        .fb2_we(tim_fb_we),.fb2_col(tim_fb_col),.fb2_row(tim_fb_row),
+        .fb2_char(tim_fb_char),
         .scroll(scroll),.font_we(font_we),.font_addr(font_addr),
         .font_data(font_data),.cur_col(col),.cur_row(row),.cur_en(1'b1),
         .hsync(hsync),.vsync(vsync),.pixel(pixel),.pix_x(),.pix_y());

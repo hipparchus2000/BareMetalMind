@@ -1,5 +1,5 @@
 // tb_chat.v -- multi-turn chatbot session in simulation: SD model serves
-// poc_sd.img.hex, PS/2 model types four prompts, stub inference replies,
+// poc_sd.img.hex, PS/2 model types four prompts, tiny model on Piranha cluster/tile RTL replies,
 // VGA frame period counted. Run: make_sd_image.py poc_sd.img, then
 // iverilog -o tb_poc tb/tb_poc.v rtl/*.v && vvp tb_poc
 `timescale 1ns/1ps
@@ -9,15 +9,16 @@ module tb_chat;
     wire sd_sclk, sd_mosi, sd_cs_n; reg sd_miso=1;
     reg ps2_clk=1, ps2_data=1;
     wire hsync, vsync, pixel, boot_done, boot_error;
-    wire [31:0] desc_count, weights_bytes;
+    wire [31:0] desc_count, weights_bytes, infer_cycles, tokens_generated;
     poc_top dut(.clk(clk),.rst_n(rst_n),.pix_clk(pix_clk),
         .sd_sclk(sd_sclk),.sd_mosi(sd_mosi),.sd_cs_n(sd_cs_n),.sd_miso(sd_miso),
         .ps2_clk(ps2_clk),.ps2_data(ps2_data),.hsync(hsync),.vsync(vsync),
         .pixel(pixel),.boot_done(boot_done),.boot_error(boot_error),
-        .desc_count(desc_count),.weights_bytes(weights_bytes));
+        .desc_count(desc_count),.weights_bytes(weights_bytes),
+        .infer_cycles(infer_cycles),.tokens_generated(tokens_generated));
 
-    // accelerated time in sim: tick = 1.5 ms, reminder at tick 4 (6 ms)
-    defparam dut.timer.TICK_CYCLES = 150000;
+    // accelerated time in sim: tick = 2 ms, reminder at tick 4 (8 ms)
+    defparam dut.timer.TICK_CYCLES = 200000;
     defparam dut.timer.REMIND_TICK = 4;
     // watchdog/reminder unit check: fast timer, busy held high
     wire wd_tick, wd_rem, wd_wd, wd_fb_we; wire [15:0] wd_sec;
@@ -31,7 +32,7 @@ module tb_chat;
         if (wd_wd) wd_wd_seen<=1;
     end
     // ---- SD card SPI slave model -------------------------------------
-    reg [7:0] img [0:65535];
+    reg [7:0] img [0:32767];
     initial $readmemh("poc_sd.img.hex", img);
     reg [7:0] rx_shift; reg [3:0] rx_bits;
     reg [47:0] cmd_frame; reg [2:0] cmd_bytes;
@@ -166,7 +167,7 @@ module tb_chat;
         wait (boot_done || boot_error);
         if (boot_error) begin $display("FAIL boot_error"); $finish; end
         $display("boot done, weights_bytes=%0d", weights_bytes);
-        if (weights_bytes!==4096) begin $display("FAIL weights"); $finish; end
+        if (weights_bytes!==4608) begin $display("FAIL weights"); $finish; end
         #5000;
         $dumpfile("tb_chat.vcd"); $dumpvars(1,tb_chat);
         type_str("hello",5);
@@ -175,37 +176,38 @@ module tb_chat;
         type_str("what are you",12);
         check_row(0,"BAREMETALMIND - NO CPU, NO OS",29);
         check_row(1,"> hello",7);
-        check_row(2,"BAREMETALMIND: HELLO.",21);
+        check_row(2,"hello jeff.",11);
         check_row(3,"> capital of wales",18);
-        check_row(4,"BAREMETALMIND: CAPITAL OF WALES.",32);
+        check_row(4,"cardiff.",8);
         check_row(5,"> count to three",16);
-        check_row(6,"BAREMETALMIND: COUNT TO THREE.",30);
+        check_row(6,"one two three.",14);
         check_row(7,"> what are you",14);
-        check_row(8,"BAREMETALMIND: WHAT ARE YOU.",28);
+        check_row(8,"i am baremetalmind a tiny model.",32);
         // timed tasks + .md memory: reminder at tick 4 triggers the
         // memory write (gen 2 to region B + append log), printed when done
-        wait (dut.md_generation==3); #50000;
+        wait (dut.md_generation==3);
+        wait (dut.term.fb[10*80]=="["); #20000;
         check_row(9,"[timer] reminder: stretch",25);
         check_row(10,"[memory] wrote gen 2",20);
         check_row(29,"T+0004s",7);
         // dump .md memory region B + log from the SD model image
         begin : dump_md
             integer fd, k, len, sum, calc;
-            len = img[23*512+8] + (img[23*512+9]<<8);
-            sum = img[23*512+12] + (img[23*512+13]<<8);
+            len = img[24*512+8] + (img[24*512+9]<<8);
+            sum = img[24*512+12] + (img[24*512+13]<<8);
             calc = 0;
             fd = $fopen("memory.md","w");
             $display("--- memory.md (region B gen %0d, %0d bytes, sum %h) ---",
-                     img[23*512+4], len, sum);
+                     img[24*512+4], len, sum);
             for (k=0;k<len;k=k+1) begin
-                $write("%c", img[24*512+k]);
-                $fwrite(fd,"%c", img[24*512+k]);
-                calc = calc + img[24*512+k];
+                $write("%c", img[25*512+k]);
+                $fwrite(fd,"%c", img[25*512+k]);
+                calc = calc + img[25*512+k];
             end
             $fclose(fd);
             $display("--- append log ---");
-            for (k=0;k<35;k=k+1) $write("%c", img[31*512+k]);
-            if (img[23*512+0]!="M" || img[23*512+4]!=2 || len!=186 ||
+            for (k=0;k<35;k=k+1) $write("%c", img[32*512+k]);
+            if (img[24*512+0]!="M" || img[24*512+4]!=2 || len!=192 ||
                 (calc&16'hFFFF)!=sum) begin
                 $display("FAIL memory header/len/sum calc=%h",calc);
                 $finish;
@@ -221,6 +223,13 @@ module tb_chat;
         dump_transcript;
         $display("--- transcript done ---");
         $display("framebuffer OK, descriptors=%0d", desc_count);
+        $display("inference: tokens=%0d cycles=%0d cycles/token=%0d",
+                 tokens_generated, infer_cycles,
+                 infer_cycles/tokens_generated);
+        if (tokens_generated!==69) begin
+            $display("FAIL tokens"); $finish; end
+        if (dut.inf.desc_error_sticky) begin
+            $display("FAIL descriptor error"); $finish; end
         // VGA frame period: count pix clocks between vsync falls
         @(negedge vsync); frame_cycles=0; counting=1;
         fork

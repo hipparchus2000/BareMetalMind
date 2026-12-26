@@ -23,9 +23,13 @@ for d in ("rtl", "tb"):
         assert "\t" not in src, f"{f}: tabs"
         print(f"syntax {d}/{f}: ok ({len(src.splitlines())} lines)")
 if shutil.which("iverilog"):
-    rtl = [os.path.join("rtl", f) for f in sorted(os.listdir("rtl"))]
+    # piranha_tile/cluster first (Icarus declaration order), -g2005
+    rtl = ["rtl/piranha_tile.v", "rtl/piranha_cluster.v"] + [
+        os.path.join("rtl", f) for f in sorted(os.listdir("rtl"))
+        if f not in ("piranha_tile.v", "piranha_cluster.v")]
     for tb in ("tb_poc", "tb_chat"):
-        subprocess.run(["iverilog", "-o", tb, f"tb/{tb}.v"] + rtl, check=True)
+        subprocess.run(["iverilog", "-g2005", "-o", tb] + rtl +
+                       [f"tb/{tb}.v"], check=True)
         subprocess.run(["vvp", tb], check=True)
 else:
     print("iverilog not found: Verilog TB not run, cycle model is the evidence")

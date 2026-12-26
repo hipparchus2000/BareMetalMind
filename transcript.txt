@@ -1,12 +1,12 @@
 BAREMETALMIND - NO CPU, NO OS
 > hello
-BAREMETALMIND: HELLO.
+hello jeff.
 > capital of wales
-BAREMETALMIND: CAPITAL OF WALES.
+cardiff.
 > count to three
-BAREMETALMIND: COUNT TO THREE.
+one two three.
 > what are you
-BAREMETALMIND: WHAT ARE YOU.
+i am baremetalmind a tiny model.
 [timer] reminder: stretch
 [memory] wrote gen 2
 >

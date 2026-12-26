@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Cycle-level Python mirror of the PoC FSMs (no iverilog/verilator on
-this VM). Mirrors: SD boot script + header parse, PS/2 frame decode,
-line editor, byte-level prompt, stub inference + argmax sampler,
-detokenise via SD table, framebuffer writes, VGA timing counts.
-The Verilog testbench tb/tb_poc.v checks the same expectations when a
-simulator is available; keep the two in step."""
+"""Python mirror of the PoC: SD boot header parse, PS/2 frame decode,
+line editor, and exact-arithmetic tiny-model generation (the same
+FP4xFP8 tile arithmetic the Verilog Piranha cluster performs; see
+tools/tiny_model.py). The Verilog testbenches check the same
+expectations in real simulation; keep the two in step."""
 import struct, sys
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from make_sd_image import build, SECTOR
+from tiny_model import generate_exact, load_blob
 
 SCAN = {"h": 0x33, "i": 0x43, "enter": 0x5A, "backspace": 0x66}
 DECODE = {v: k for k, v in SCAN.items() if len(k) == 1}
@@ -36,20 +36,8 @@ def boot(img):
     weights = img[w_sec*SECTOR:(w_sec+w_n)*SECTOR]
     font = img[f_sec*SECTOR:(f_sec+4)*SECTOR]
     tok = img[t_sec*SECTOR:t_sec*SECTOR+256]
-    checksum = sum(b + (i & 0xFF) for i, b in enumerate(weights)) & 0xFFFFFFFF
     return dict(weights=weights, font=font, tok=tok, eos=eos,
-                model_id=model_id, checksum=checksum)
-
-def sampler_argmax(candidates):        # (token, logit) stream -> token
-    return max(candidates, key=lambda c: c[1])[0]
-
-def infer_stub(prompt, eos, layers=4):
-    want = b"BAREMETALMIND: " + prompt.upper() + b"." + bytes([eos])
-    tokens, descriptors = [], 0
-    for w in want:
-        descriptors += layers
-        tokens.append(sampler_argmax([(w + 1 & 0xFF, 10), (w, 100)]))
-    return tokens, descriptors
+                model_id=model_id)
 
 class Terminal:
     def __init__(self): self.fb = [[" "]*80 for _ in range(30)]; self.col = self.row = 0
@@ -66,9 +54,11 @@ def vga_counts():
                 vsync_low_lines=vsync_low_lines, active=640*480)
 
 def run():
-    img = build(weights_sectors=8)
+    img = build()
     b = boot(img)
-    assert len(b["weights"]) == 4096 and len(b["font"]) == 2048
+    blob = load_blob()
+    assert len(b["weights"]) == 4608 and len(b["font"]) == 2048
+    assert b["weights"][:len(blob)] == blob and b["model_id"] == 2
     assert b["eos"] == 0 and b["tok"][ord("A")] == ord("A")
     typed = ps2_decode([ps2_frame(SCAN[c]) for c in "hi"] +
                        [ps2_frame(SCAN["enter"])])
@@ -81,22 +71,22 @@ def run():
         if ch == "\n": break
         line += ch; term.put(ch)
     term.put("\n")
-    tokens, descs = infer_stub(line.encode(), b["eos"])
-    for t in tokens:
-        if t == b["eos"]: break
-        term.put(chr(b["tok"][t]))
+    answer = generate_exact(line, blob)     # real model, exact tile arith
+    for ch in answer:
+        term.put(chr(b["tok"][ord(ch)]))
     assert term.text(0) == "BAREMETALMIND - NO CPU, NO OS", term.text(0)
     assert term.text(1) == "> hi", term.text(1)
-    assert term.text(2) == "BAREMETALMIND: HI.", term.text(2)
-    assert descs == 4 * len(tokens) == 76, descs
+    assert term.text(2) == "hello jeff.", term.text(2)
+    tokens = len(answer) + 1                # + EOS
+    descriptors = 4 + 22 * tokens           # DMA_W init + 22/token
+    assert descriptors == 268, descriptors
     v = vga_counts()
     assert v == dict(frame_pixels=420000, hsync_low=96,
                      vsync_low_lines=2, active=307200), v
-    print("boot: weights 4096 B, font 2048 B, tok table 256 B, "
-          f"ddr checksum {b['checksum']:#010x}")
+    print("boot: weights 4608 B (blob 4256 B), font 2048 B, tok 256 B")
     print(f"ps2 typed {typed!r}; framebuffer rows:")
     for r in range(3): print(f"  {term.text(r)!r}")
-    print(f"descriptors {descs}, tokens {len(tokens)} incl EOS")
+    print(f"descriptors {descriptors}, tokens {tokens} incl EOS")
     print(f"vga {v}")
     print("CYCLE MODEL PASS")
 

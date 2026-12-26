@@ -38,7 +38,7 @@ for line in lines:
     col = OCHRE if line.startswith(">") else INK
     d.text((80, y), line, font=f, fill=col)
     y += 44
-d.text((80, H - 78), "Verilog simulation framebuffer - stub inference, nothing programmed",
+d.text((80, H - 78), "Verilog simulation framebuffer - tiny model on Piranha tiles, nothing programmed",
        font=sans_s, fill=GREY)
 img.save("baremetalmind-sim.png")
 
@@ -48,7 +48,7 @@ d = ImageDraw.Draw(img)
 d.ellipse([70, 60, 150, 140], outline=OCHRE, width=10)
 d.text((180, 68), "BareMetalMind", font=sans_b, fill=INK)
 d.text((182, 140), "the no-CPU mind", font=sans, fill=OCHRE)
-flow = ["SD card", "boot FSM", "Piranha tiles", "sampler", "display"]
+flow = ["SD card", "boot FSM", "Piranha x4", "sampler", "display"]
 x = 80
 for i, s in enumerate(flow):
     w = int(d.textlength(s, font=sans_s)) + 36
@@ -59,10 +59,10 @@ for i, s in enumerate(flow):
     if i < len(flow) - 1:
         d.text((x - 28, 246), ">", font=sans_s, fill=OCHRE)
 y = 350
-for line in lines[:7]:
+for line in lines[:8]:
     col = OCHRE if line.startswith(">") else INK
     d.text((80, y), line, font=font("DejaVuSansMono.ttf", 24), fill=col)
-    y += 42
+    y += 38
 d.text((80, H - 70), "No CPU. No OS. The program is the wiring.  -  LenaOS Team",
        font=sans_s, fill=GREY)
 img.save("baremetalmind-card.png")

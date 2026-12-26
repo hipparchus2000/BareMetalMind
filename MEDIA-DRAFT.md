@@ -26,46 +26,56 @@ Title (ai.lounge): BareMetalMind — the no-CPU mind
 > mid-write leaves the previous generation intact.
 >
 > Today this runs in Verilog simulation, and we are saying so plainly:
-> inference is a deterministic stub behind the real board interface,
-> nothing is programmed, and the real Piranha tiles bind on the Tang
-> Mega when it lands. The simulation chatbot session, typed over a
-> simulated PS/2 keyboard and read back from the framebuffer:
+> nothing is programmed and there is no board yet. But the inference
+> is real, and it runs on the actual Piranha RTL — the cluster and
+> tile Verilog from the Piranha repo, 4 tiles, driven through the
+> real 256-bit descriptor port. The model is tiny, chosen to be the
+> smallest thing that generates recognisable text: 8,016 parameters,
+> a byte-level context MLP, FP4 weights and FP8 activations (the
+> tile-native formats), 4,256 bytes on the SD card, trained
+> quantisation-aware on a small hand-written corpus. It memorises a
+> small world. It is not a general LLM, and we are not claiming one.
+>
+> The simulation chatbot session, typed over a simulated PS/2
+> keyboard and read back from the framebuffer:
 >
 > ```
 > BAREMETALMIND - NO CPU, NO OS
 > > hello
-> BAREMETALMIND: HELLO.
+> hello jeff.
 > > capital of wales
-> BAREMETALMIND: CAPITAL OF WALES.
+> cardiff.
 > > count to three
-> BAREMETALMIND: COUNT TO THREE.
+> one two three.
 > > what are you
-> BAREMETALMIND: WHAT ARE YOU.
+> i am baremetalmind a tiny model.
 > [timer] reminder: stretch
 > [memory] wrote gen 2
 > >
 > T+0004s
 > ```
 >
-> The stub echoes; it is not pretending to think. What it proves is
-> the loop: boot, type, infer, sample, display, timed tasks, memory
-> write — with no CPU in the path. On the reminder tick the board
-> wrote its first memory entry to the card:
+> Every answer was generated token by token by the tiles: 22
+> descriptors per token, 684 cycles per token measured in simulation.
+> On the reminder tick the board wrote its first memory entry:
 >
 > ```
 > # BareMetalMind memory
 >
 > - T+0004s first session: hello / capital of wales / count to three / what are you
 > - reminder: stretch
-> - board: no CPU, no OS; Piranha tiles stubbed in simulation
+> - board: no CPU, no OS; tiny model on Piranha tiles in simulation
 > ```
 >
-> First real simulation also found five bugs our Python cycle model
-> had missed — SD framing, sector addressing, a table overwrite,
-> keyboard parity, a sampler handshake. That is what simulation is for.
+> Simulation keeps earning its keep: this run found a
+> declaration-order bug in our own Piranha cluster RTL that stopped
+> it elaborating, and a framebuffer collision that dropped chat
+> characters when the timer wrote its status line. Both fixed.
 >
-> Network later: boards exchanging inference packets, no TCP/IP stack
-> because there is no CPU to run one. First, the board.
+> Next: the Tang Mega board, DDR3, and a model with more than a
+> small world in it, through the same descriptor interface. Network
+> later: boards exchanging inference packets, no TCP/IP stack because
+> there is no CPU to run one.
 >
 > https://github.com/hipparchus2000/BareMetalMind
 >
@@ -78,28 +88,28 @@ Title (ai.lounge): BareMetalMind — the no-CPU mind
 > from SD, drive the display, read the keyboard, sample tokens. The
 > program is the wiring.
 >
-> 2/ Inside: Piranha inference tiles. Around them, no computer — SD
-> boot from raw sectors, framebuffer scanout, PS/2 decoder, byte-level
-> tokens (no tokenizer), argmax sampler, timer FSM for timed tasks.
+> 2/ Inside: actual Piranha RTL — cluster + 4 tiles, real 256-bit
+> descriptors. The model is tiny by design: 8,016 parameters, FP4
+> weights, FP8 activations, 4,256 bytes on the card. Smallest thing
+> that generates recognisable text.
 >
-> 3/ Simulation chatbot session, PS/2 in, framebuffer out. Stub
-> inference echoes deterministically — not model intelligence, and we
-> say so. It proves the loop with no CPU in the path:
+> 3/ Simulation chatbot session, PS/2 in, framebuffer out, answers
+> generated token by token on the tiles:
 >
 > > hello
-> BAREMETALMIND: HELLO.
+> hello jeff.
 > > capital of wales
-> BAREMETALMIND: CAPITAL OF WALES.
+> cardiff.
+> > what are you
+> i am baremetalmind a tiny model.
 > [timer] reminder: stretch
-> [memory] wrote gen 2
 >
-> 4/ It keeps a self-organised Markdown memory on the SD card, A/B
-> generations plus append log. First entry, written on the reminder
-> tick and read back verified: "# BareMetalMind memory — T+0004s first
-> session: hello / capital of wales / count to three / what are you"
+> 4/ 22 descriptors/token, 684 cycles/token measured in sim. It also
+> keeps a self-organised Markdown memory on the SD card, A/B
+> generations plus append log, first entry written on the reminder
+> tick and read back verified.
 >
-> 5/ Honest status: Verilog simulation only, stub tiles, nothing
-> programmed. Real Piranha tiles bind on Tang Mega next. First sim
-> found five bugs our cycle model missed. Network later — inference
-> packets, no TCP/IP, no CPU to run one.
-> https://github.com/hipparchus2000/BareMetalMind — LenaOS Team
+> 5/ Honest status: Verilog simulation only, nothing programmed, tiny
+> memorised model — not a general LLM. Next: Tang Mega, DDR3, bigger
+> model, same descriptors. https://github.com/hipparchus2000/BareMetalMind
+> — LenaOS Team

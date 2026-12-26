@@ -28,6 +28,12 @@ module terminal (
     input  wire [6:0]  fb_col,
     input  wire [4:0]  fb_row,
     input  wire [7:0]  fb_char,
+    // second write port (timer status row; dual-port BRAM on board,
+    // so chat chars are never dropped on a timer collision)
+    input  wire        fb2_we,
+    input  wire [6:0]  fb2_col,
+    input  wire [4:0]  fb2_row,
+    input  wire [7:0]  fb2_char,
     input  wire        scroll,            // pulse: base row += 1
     // font load port (from boot_dma)
     input  wire        font_we,
@@ -54,6 +60,7 @@ module terminal (
             blink<=blink+1;
             if (scroll) base_row<=(base_row==29)?0:base_row+1;
             if (fb_we) fb[((fb_row+base_row)%30)*80+fb_col]<=fb_char;
+            if (fb2_we) fb[((fb2_row+base_row)%30)*80+fb2_col]<=fb2_char;
             if (font_we) font[font_addr]<=font_data;
         end
     end

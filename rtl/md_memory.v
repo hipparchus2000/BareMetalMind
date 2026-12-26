@@ -1,6 +1,6 @@
 // md_memory.v -- self-organised .md memory, no CPU. Fixed sector map
-// (see README): memory region A sectors 15..22, region B 23..30,
-// append log 31..38. Each region: header sector "MDM1" + generation
+// (see README): memory region A sectors 16..23, region B 24..31,
+// append log 32..39. Each region: header sector "MDM1" + generation
 // + length + checksum, then .md bytes. A write goes to the inactive
 // generation (here B, gen 2; A holds gen 1 from the card image), then
 // one line is appended to the log sector. The .md text is a ROM
@@ -21,8 +21,8 @@ module md_memory (
     input  wire        wr_done,
     input  wire        sd_error
 );
-    localparam MEM_B_HDR=23, MEM_B_DATA=24, LOG_SECTOR=31;
-    localparam CONTENT_LEN=186, LOG_LEN=35;
+    localparam MEM_B_HDR=24, MEM_B_DATA=25, LOG_SECTOR=32;
+    localparam CONTENT_LEN=192, LOG_LEN=35;
     reg [15:0] stamp;
     reg [1:0]  phase;
     reg        issued;
@@ -185,42 +185,48 @@ module md_memory (
         147: content_char=8'h53;
         148: content_char=8'h3b;
         149: content_char=8'h20;
-        150: content_char=8'h50;
+        150: content_char=8'h74;
         151: content_char=8'h69;
-        152: content_char=8'h72;
-        153: content_char=8'h61;
-        154: content_char=8'h6e;
-        155: content_char=8'h68;
-        156: content_char=8'h61;
-        157: content_char=8'h20;
-        158: content_char=8'h74;
-        159: content_char=8'h69;
-        160: content_char=8'h6c;
-        161: content_char=8'h65;
-        162: content_char=8'h73;
+        152: content_char=8'h6e;
+        153: content_char=8'h79;
+        154: content_char=8'h20;
+        155: content_char=8'h6d;
+        156: content_char=8'h6f;
+        157: content_char=8'h64;
+        158: content_char=8'h65;
+        159: content_char=8'h6c;
+        160: content_char=8'h20;
+        161: content_char=8'h6f;
+        162: content_char=8'h6e;
         163: content_char=8'h20;
-        164: content_char=8'h73;
-        165: content_char=8'h74;
-        166: content_char=8'h75;
-        167: content_char=8'h62;
-        168: content_char=8'h62;
-        169: content_char=8'h65;
-        170: content_char=8'h64;
+        164: content_char=8'h50;
+        165: content_char=8'h69;
+        166: content_char=8'h72;
+        167: content_char=8'h61;
+        168: content_char=8'h6e;
+        169: content_char=8'h68;
+        170: content_char=8'h61;
         171: content_char=8'h20;
-        172: content_char=8'h69;
-        173: content_char=8'h6e;
-        174: content_char=8'h20;
-        175: content_char=8'h73;
-        176: content_char=8'h69;
-        177: content_char=8'h6d;
-        178: content_char=8'h75;
-        179: content_char=8'h6c;
-        180: content_char=8'h61;
-        181: content_char=8'h74;
+        172: content_char=8'h74;
+        173: content_char=8'h69;
+        174: content_char=8'h6c;
+        175: content_char=8'h65;
+        176: content_char=8'h73;
+        177: content_char=8'h20;
+        178: content_char=8'h69;
+        179: content_char=8'h6e;
+        180: content_char=8'h20;
+        181: content_char=8'h73;
         182: content_char=8'h69;
-        183: content_char=8'h6f;
-        184: content_char=8'h6e;
-        185: content_char=8'h0a;
+        183: content_char=8'h6d;
+        184: content_char=8'h75;
+        185: content_char=8'h6c;
+        186: content_char=8'h61;
+        187: content_char=8'h74;
+        188: content_char=8'h69;
+        189: content_char=8'h6f;
+        190: content_char=8'h6e;
+        191: content_char=8'h0a;
         default: content_char=8'h00; endcase
         end
     endfunction
@@ -257,8 +263,8 @@ module md_memory (
         20: log_char=8'h73;
         21: log_char=8'h3d;
         22: log_char=8'h31;
-        23: log_char=8'h38;
-        24: log_char=8'h36;
+        23: log_char=8'h39;
+        24: log_char=8'h32;
         25: log_char=8'h20;
         26: log_char=8'h73;
         27: log_char=8'h75;

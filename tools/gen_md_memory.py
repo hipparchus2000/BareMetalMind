@@ -3,7 +3,7 @@
 tpl = ("# BareMetalMind memory\n\n"
        "- T+0000s first session: hello / capital of wales / count to three / what are you\n"
        "- reminder: stretch\n"
-       "- board: no CPU, no OS; Piranha tiles stubbed in simulation\n")
+       "- board: no CPU, no OS; tiny model on Piranha tiles in simulation\n")
 L = len(tpl); tickpos = tpl.index("T+0000s") + 2
 cases = "\n".join(f"        {i}: content_char=8'h{ord(c):02x};"
                   for i, c in enumerate(tpl)
@@ -15,8 +15,8 @@ logcases = "\n".join(
     for i, c in enumerate(logtpl)
     if i not in range(11, 15) and i not in range(30, 34))
 src = f'''// md_memory.v -- self-organised .md memory, no CPU. Fixed sector map
-// (see README): memory region A sectors 15..22, region B 23..30,
-// append log 31..38. Each region: header sector "MDM1" + generation
+// (see README): memory region A sectors 16..23, region B 24..31,
+// append log 32..39. Each region: header sector "MDM1" + generation
 // + length + checksum, then .md bytes. A write goes to the inactive
 // generation (here B, gen 2; A holds gen 1 from the card image), then
 // one line is appended to the log sector. The .md text is a ROM
@@ -37,7 +37,7 @@ module md_memory (
     input  wire        wr_done,
     input  wire        sd_error
 );
-    localparam MEM_B_HDR=23, MEM_B_DATA=24, LOG_SECTOR=31;
+    localparam MEM_B_HDR=24, MEM_B_DATA=25, LOG_SECTOR=32;
     localparam CONTENT_LEN={L}, LOG_LEN={len(logtpl)};
     reg [15:0] stamp;
     reg [1:0]  phase;

@@ -1,5 +1,5 @@
 // tb_poc.v -- end-to-end: SD model serves poc_sd.img.hex, PS/2 model
-// types "hi<enter>", stub inference replies, framebuffer checked,
+// types "hi<enter>", tiny model on Piranha tiles replies, framebuffer checked,
 // VGA frame period counted. Run: make_sd_image.py poc_sd.img, then
 // iverilog -o tb_poc tb/tb_poc.v rtl/*.v && vvp tb_poc
 `timescale 1ns/1ps
@@ -17,7 +17,7 @@ module tb_poc;
         .desc_count(desc_count),.weights_bytes(weights_bytes));
 
     // ---- SD card SPI slave model -------------------------------------
-    reg [7:0] img [0:65535];
+    reg [7:0] img [0:32767];
     initial $readmemh("poc_sd.img.hex", img);
     reg [7:0] rx_shift; reg [3:0] rx_bits;
     reg [47:0] cmd_frame; reg [2:0] cmd_bytes;
@@ -108,16 +108,16 @@ module tb_poc;
         wait (boot_done || boot_error);
         if (boot_error) begin $display("FAIL boot_error"); $finish; end
         $display("boot done, weights_bytes=%0d", weights_bytes);
-        if (weights_bytes!==4096) begin $display("FAIL weights"); $finish; end
+        if (weights_bytes!==4608) begin $display("FAIL weights"); $finish; end
         #5000;
         ps2_send(8'h33); ps2_send(8'hF0); ps2_send(8'h33);  // h
         ps2_send(8'h43); ps2_send(8'hF0); ps2_send(8'h43);  // i
         ps2_send(8'h5A); ps2_send(8'hF0); ps2_send(8'h5A);  // enter
-        wait (desc_count>=76);
+        wait (desc_count>=268);
         #20000;
         check_row(0,"BAREMETALMIND - NO CPU, NO OS",29);
         check_row(1,"> hi",4);
-        check_row(2,"BAREMETALMIND: HI.",18);
+        check_row(2,"hello jeff.",11);
         $display("framebuffer OK, descriptors=%0d", desc_count);
         // VGA frame period: count pix clocks between vsync falls
         @(negedge vsync); frame_cycles=0; counting=1;
