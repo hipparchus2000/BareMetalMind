@@ -6,6 +6,10 @@ Layout (512-byte sectors, no filesystem):
   weights_sector..    FP4 weights blob (dummy pattern in PoC)
   font_sector..+3     128 glyphs x 16 rows x 1 byte (8x16)
   tokentab_sector     256-byte detokenise table (token byte -> display)
+  sector 14           task table (initially empty: "TASK" + count 0)
+  sectors 15..22      memory region A (.md generation 1 template)
+  sectors 23..30      memory region B (inactive generation, zeros)
+  sectors 31..38      append log (zeros; first entry appended in sim)
 Usage: make_sd_image.py [out.img] [weights_sectors]
 Also writes out.hex (one byte per line) for the Verilog testbench.
 """
@@ -28,7 +32,7 @@ def build(weights_sectors=8, model_id=1, eos=0):
     weights_sector = 1
     font_sector = weights_sector + weights_sectors
     tok_sector = font_sector + 4
-    img = bytearray((tok_sector + 1) * SECTOR)
+    img = bytearray(39 * SECTOR)  # fixed map through append log 31..38
     header = struct.pack("<4sIII I BBH", b"PIR1", weights_sector,
                          weights_sectors, font_sector, tok_sector,
                          model_id, eos, 512)
@@ -39,6 +43,13 @@ def build(weights_sectors=8, model_id=1, eos=0):
         img[font_sector * SECTOR + ch * 16: font_sector * SECTOR + ch * 16 + 16] = glyph(ch)
     for t in range(256):                               # identity printable
         img[tok_sector * SECTOR + t] = t if 32 <= t < 127 else 0x20
+    # task table: initially empty
+    img[14*SECTOR:14*SECTOR+8] = b"TASK" + struct.pack("<I", 0)
+    # memory region A: generation 1 template .md
+    tpl = b"# BareMetalMind memory\n"
+    hdr = b"MDM1" + struct.pack("<IIH", 1, len(tpl), sum(tpl) & 0xFFFF)
+    img[15*SECTOR:15*SECTOR+len(hdr)] = hdr
+    img[16*SECTOR:16*SECTOR+len(tpl)] = tpl
     return bytes(img)
 
 if __name__ == "__main__":

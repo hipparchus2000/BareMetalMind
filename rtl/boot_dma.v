@@ -69,7 +69,7 @@ module boot_dma (
                     font_we<=1; font_data<=sd_byte_data;
                     font_addr<=(sec_cnt[1:0]<<9)+{2'b0,sd_byte_index};
                 end
-                S_TOK: if (sec_cnt==0) begin
+                S_TOK: if (sec_cnt==0 && sd_byte_index<256) begin // table is 256 B; rest of sector ignored
                     tok_we<=1; tok_data<=sd_byte_data; tok_addr<=sd_byte_index[7:0];
                 end
                 default: ;

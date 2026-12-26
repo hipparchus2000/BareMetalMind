@@ -1,3 +1,7 @@
 poc_sd.img
 poc_sd.img.hex
 tb_poc
+tb_chat
+tb_chat.vcd
+__pycache__/
+*.pyc

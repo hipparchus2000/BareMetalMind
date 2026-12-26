@@ -27,7 +27,7 @@ module ps2_keyboard (
                     bits<=0;
                     // frame: [0]=start(0) [8:1]=data [9]=parity [10]=stop(1)
                     if (frame[1]==0 && sync_d[2]==1 &&
-                        (^frame[9:2])==1) begin   // odd parity incl. data
+                        (^frame[10:2])==1) begin  // odd parity: data bits + parity bit
                         code<=frame[9:2]; code_valid<=1;
                     end
                 end else bits<=bits+1;

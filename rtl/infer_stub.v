@@ -119,7 +119,7 @@ module infer_stub #(parameter LAYERS = 4, parameter MAX_PROMPT = 128) (
                             phase<=2; idx<=0;
                         end else if (phase==2) begin phase<=3; idx<=0; end
                         else idx<=idx+1;
-                    end
+                    end else tick<=4; // hold until sampler result lands
                 end
             end
         end

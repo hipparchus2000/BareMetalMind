@@ -21,8 +21,12 @@ module poc_top (
 );
     wire sd_req, sd_done, sd_error, sd_ready, sd_bv;
     wire [31:0] sd_sector; wire [7:0] sd_bd; wire [8:0] sd_bi;
+    wire md_wr_req, md_wr_done; wire [31:0] md_wr_sector;
+    wire [8:0] md_wr_index; wire [7:0] md_wr_byte;
     sd_spi sd(.clk(clk),.rst_n(rst_n),.sclk(sd_sclk),.mosi(sd_mosi),
         .cs_n(sd_cs_n),.miso(sd_miso),.req(sd_req),.sector(sd_sector),
+        .wr_req(md_wr_req),.wr_sector(md_wr_sector),.wr_byte(md_wr_byte),
+        .wr_index(md_wr_index),.wr_done(md_wr_done),
         .busy(),.done(sd_done),.error(sd_error),.ready(sd_ready),
         .byte_valid(sd_bv),.byte_data(sd_bd),.byte_index(sd_bi));
 
@@ -68,8 +72,30 @@ module poc_top (
         if (!rst_n) desc_count<=0;
         else if (desc_valid) desc_count<=desc_count+1;
 
-    reg fb_we, scroll; reg [6:0] fb_col, col; reg [4:0] fb_row, row;
-    reg [7:0] fb_char;
+    reg c_fb_we, scroll; reg [6:0] c_fb_col, col; reg [4:0] c_fb_row, row;
+    reg [7:0] c_fb_char;
+    // timed tasks: tick/status/reminder/watchdog, no CPU (timer_sched.v)
+    wire tim_fb_we; wire [6:0] tim_fb_col; wire [4:0] tim_fb_row;
+    wire [7:0] tim_fb_char; wire tick_pulse, reminder_pulse, watchdog_pulse;
+    wire [15:0] timer_seconds;
+    timer_sched timer(.clk(clk),.rst_n(rst_n),.busy_in(inf_busy),
+        .tick_pulse(tick_pulse),.seconds(timer_seconds),
+        .reminder_pulse(reminder_pulse),.watchdog_pulse(watchdog_pulse),
+        .fb_we(tim_fb_we),.fb_col(tim_fb_col),.fb_row(tim_fb_row),
+        .fb_char(tim_fb_char));
+    wire md_busy, md_done; wire [31:0] md_generation;
+    md_memory mdmem(.clk(clk),.rst_n(rst_n),.start(reminder_pulse),
+        .seconds(timer_seconds),.busy(md_busy),.done_pulse(md_done),
+        .generation(md_generation),.wr_req(md_wr_req),
+        .wr_sector(md_wr_sector),.wr_index(md_wr_index),
+        .wr_byte(md_wr_byte),.wr_done(md_wr_done),.sd_error(sd_error));
+    // framebuffer write mux: timer status writer has priority (row 29,
+    // chat never writes there; collisions only delay a chat char a tick
+    // in the worst case, and chat writes are human-paced)
+    wire fb_we = tim_fb_we | c_fb_we;
+    wire [6:0] fb_col = tim_fb_we ? tim_fb_col : c_fb_col;
+    wire [4:0] fb_row = tim_fb_we ? tim_fb_row : c_fb_row;
+    wire [7:0] fb_char = tim_fb_we ? tim_fb_char : c_fb_char;
     terminal term(.clk(pix_clk),.rst_n(rst_n),
         .fb_we(fb_we),.fb_col(fb_col),.fb_row(fb_row),.fb_char(fb_char),
         .scroll(scroll),.font_we(font_we),.font_addr(font_addr),
@@ -79,8 +105,9 @@ module poc_top (
     // build puts fb/font in dual-port BRAM, which is the synchroniser.
 
     localparam C_BOOT=0,C_BANNER=1,C_PROMPT=2,C_EDIT=3,C_SEND=4,C_WAIT=5,
-               C_NEWLINE=6,C_CLEAR=7;
-    reg [2:0] chat, after_clear;
+               C_NEWLINE=6,C_CLEAR=7,C_REMIND=8,C_MEM=9;
+    reg [3:0] chat, after_clear;
+    reg reminder_pending, memory_pending; reg [7:0] remind_idx;
     reg [7:0] line [0:127]; reg [7:0] line_len, send_idx, banner_idx;
     reg [6:0] clear_col;
     localparam BANNER_LEN=29; // "BAREMETALMIND - NO CPU, NO OS"
@@ -94,17 +121,40 @@ module poc_top (
         25:banner="O"; 26:banner=" "; 27:banner="O"; 28:banner="S";
         default:banner=" "; endcase
     endfunction
+    function [7:0] remind_char(input [7:0] i);
+        case (i)
+        0:remind_char="["; 1:remind_char="t"; 2:remind_char="i";
+        3:remind_char="m"; 4:remind_char="e"; 5:remind_char="r";
+        6:remind_char="]"; 7:remind_char=" "; 8:remind_char="r";
+        9:remind_char="e"; 10:remind_char="m"; 11:remind_char="i";
+        12:remind_char="n"; 13:remind_char="d"; 14:remind_char="e";
+        15:remind_char="r"; 16:remind_char=":"; 17:remind_char=" ";
+        18:remind_char="s"; 19:remind_char="t"; 20:remind_char="r";
+        21:remind_char="e"; 22:remind_char="t"; 23:remind_char="c";
+        24:remind_char="h"; default:remind_char=" "; endcase
+    endfunction
+    function [7:0] mem_char(input [7:0] i);
+        case (i)
+        0:mem_char="["; 1:mem_char="m"; 2:mem_char="e"; 3:mem_char="m";
+        4:mem_char="o"; 5:mem_char="r"; 6:mem_char="y"; 7:mem_char="]";
+        8:mem_char=" "; 9:mem_char="w"; 10:mem_char="r"; 11:mem_char="o";
+        12:mem_char="t"; 13:mem_char="e"; 14:mem_char=" "; 15:mem_char="g";
+        16:mem_char="e"; 17:mem_char="n"; 18:mem_char=" "; 19:mem_char="2";
+        default:mem_char=" "; endcase
+    endfunction
     task put_char(input [7:0] c);
-        begin fb_we<=1; fb_col<=col; fb_row<=row; fb_char<=c; end
+        begin c_fb_we<=1; c_fb_col<=col; c_fb_row<=row; c_fb_char<=c; end
     endtask
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             chat<=C_BOOT; col<=0; row<=0; line_len<=0; send_idx<=0;
-            banner_idx<=0; fb_we<=0; scroll<=0; boot_start<=0;
+            banner_idx<=0; c_fb_we<=0; scroll<=0; boot_start<=0;
             inf_prompt_valid<=0; inf_start<=0; inf_prompt_byte<=0;
-            clear_col<=0; after_clear<=C_PROMPT;
+            clear_col<=0; after_clear<=C_PROMPT; reminder_pending<=0; memory_pending<=0; remind_idx<=0;
         end else begin
-            fb_we<=0; scroll<=0; inf_prompt_valid<=0; inf_start<=0;
+            c_fb_we<=0; scroll<=0; inf_prompt_valid<=0; inf_start<=0;
+            if (reminder_pulse) reminder_pending<=1;
+            if (md_done) memory_pending<=1;
             case (chat)
             C_BOOT: begin
                 boot_start<=1;
@@ -122,12 +172,16 @@ module poc_top (
                 else col<=col+1;
             end
             C_EDIT: begin
-                if (k_valid && line_len<128 && col<79) begin
+                if (reminder_pending && line_len==0) begin
+                    reminder_pending<=0; remind_idx<=0; col<=0; chat<=C_REMIND;
+                end else if (memory_pending && line_len==0) begin
+                    memory_pending<=0; remind_idx<=0; col<=0; chat<=C_MEM;
+                end else if (k_valid && line_len<128 && col<79) begin
                     line[line_len]<=k_ascii; line_len<=line_len+1;
                     put_char(k_ascii); col<=col+1;
                 end else if (k_bs && line_len>0) begin
                     line_len<=line_len-1; col<=col-1;
-                    fb_we<=1; fb_col<=col-1; fb_row<=row; fb_char<=" ";
+                    c_fb_we<=1; c_fb_col<=col-1; c_fb_row<=row; c_fb_char<=" ";
                 end else if (k_enter) begin
                     send_idx<=0; chat<=C_SEND;
                 end
@@ -138,7 +192,7 @@ module poc_top (
                     send_idx<=send_idx+1;
                 end else begin
                     inf_start<=1; col<=0;
-                    if (row==29) begin scroll<=1; after_clear<=C_WAIT;
+                    if (row==28) begin scroll<=1; after_clear<=C_WAIT;
                                        clear_col<=0; chat<=C_CLEAR; end
                     else begin row<=row+1; chat<=C_WAIT; end
                 end
@@ -154,14 +208,24 @@ module poc_top (
             end
             C_NEWLINE: begin
                 col<=0;
-                if (row==29) begin scroll<=1; after_clear<=C_PROMPT;
+                if (row==28) begin scroll<=1; after_clear<=C_PROMPT;
                                    clear_col<=0; chat<=C_CLEAR; end
                 else begin row<=row+1; chat<=C_PROMPT; end
             end
-            C_CLEAR: begin // blank the row exposed by scroll (row stays 29)
-                fb_we<=1; fb_col<=clear_col; fb_row<=29; fb_char<=" ";
+            C_CLEAR: begin // blank the row exposed by scroll (row stays 28; 29 = timer status)
+                c_fb_we<=1; c_fb_col<=clear_col; c_fb_row<=28; c_fb_char<=" ";
                 if (clear_col==79) begin clear_col<=0; chat<=after_clear; end
                 else clear_col<=clear_col+1;
+            end
+            C_REMIND: begin // "[timer] reminder: stretch"
+                put_char(remind_char(remind_idx));
+                if (remind_idx==24) begin remind_idx<=0; chat<=C_NEWLINE; end
+                else begin remind_idx<=remind_idx+1; col<=col+1; end
+            end
+            C_MEM: begin // "[memory] wrote gen 2"
+                put_char(mem_char(remind_idx));
+                if (remind_idx==19) begin remind_idx<=0; chat<=C_NEWLINE; end
+                else begin remind_idx<=remind_idx+1; col<=col+1; end
             end
             default: chat<=C_BOOT;
             endcase

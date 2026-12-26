@@ -24,8 +24,9 @@ for d in ("rtl", "tb"):
         print(f"syntax {d}/{f}: ok ({len(src.splitlines())} lines)")
 if shutil.which("iverilog"):
     rtl = [os.path.join("rtl", f) for f in sorted(os.listdir("rtl"))]
-    subprocess.run(["iverilog", "-o", "tb_poc", "tb/tb_poc.v"] + rtl, check=True)
-    subprocess.run(["vvp", "tb_poc"], check=True)
+    for tb in ("tb_poc", "tb_chat"):
+        subprocess.run(["iverilog", "-o", tb, f"tb/{tb}.v"] + rtl, check=True)
+        subprocess.run(["vvp", tb], check=True)
 else:
     print("iverilog not found: Verilog TB not run, cycle model is the evidence")
 print("ALL POC CHECKS PASS")

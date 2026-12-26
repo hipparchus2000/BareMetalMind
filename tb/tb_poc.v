@@ -5,7 +5,7 @@
 `timescale 1ns/1ps
 module tb_poc;
     reg clk=0, pix_clk=0, rst_n=0;
-    always #5 clk=~clk; always #20 pix_clk=~pix_clk;
+    always #5 clk=~clk; initial begin #2; forever #5 pix_clk=~pix_clk; end // pix=clk rate in sim: frame still 420000 pix clocks, wall time 4x less
     wire sd_sclk, sd_mosi, sd_cs_n; reg sd_miso=1;
     reg ps2_clk=1, ps2_data=1;
     wire hsync, vsync, pixel, boot_done, boot_error;
@@ -23,13 +23,22 @@ module tb_poc;
     reg [47:0] cmd_frame; reg [2:0] cmd_bytes;
     reg [7:0] resp [0:600]; integer resp_len, resp_idx;
     reg [7:0] tx_shift; reg [3:0] tx_bits;
-    integer i; reg [31:0] arg;
+    integer i; reg [31:0] arg; reg wr_mode=0; integer wr_cnt=0; reg [31:0] wr_arg=0;
     initial begin rx_bits=0; cmd_bytes=0; resp_len=0; resp_idx=0; tx_bits=0; end
     always @(posedge sd_sclk) if (!sd_cs_n) begin
         rx_shift<={rx_shift[6:0],sd_mosi};
         if (rx_bits==7) begin
             rx_bits<=0;
-            if (resp_len==0) begin
+            if (resp_len==0 && wr_mode) begin
+                // CMD24 data phase: FE token, 512 data, 2 CRC
+                if (wr_cnt>=1 && wr_cnt<=512)
+                    img[wr_arg*512+wr_cnt-1]={rx_shift[6:0],sd_mosi};
+                if (wr_cnt==514) begin
+                    wr_mode=0; wr_cnt=0;
+                    resp[0]=8'hE5; resp[1]=8'h00; resp[2]=8'hFF; resp_len=3;
+                    resp_idx=0; tx_bits=0;
+                end else wr_cnt=wr_cnt+1;
+            end else if (resp_len==0 && !(cmd_bytes==0 && {rx_shift[6:0],sd_mosi}==8'hFF)) begin // ignore FF poll/idle bytes between commands
                 cmd_frame<={cmd_frame[39:0],rx_shift[6:0],sd_mosi};
                 if (cmd_bytes==5) begin
                     cmd_bytes<=0;
@@ -46,6 +55,8 @@ module tb_poc;
                               for (i=0;i<512;i=i+1)
                                   resp[2+i]=img[arg*512+i];
                               resp[514]=8'hFF; resp[515]=8'hFF; resp_len=516; end
+                    24: begin resp[0]=8'h00; resp_len=1;
+                              wr_mode=1; wr_cnt=-1; wr_arg=arg; end // wr_cnt=-1: R1 poll byte counted first
                     default: begin resp[0]=8'h05; resp_len=1; end
                     endcase
                     resp_idx=0; tx_bits=0;

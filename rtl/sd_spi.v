@@ -1,4 +1,5 @@
-// sd_spi.v -- SD card in SPI mode, read-only, fixed FSM. No CPU.
+// sd_spi.v -- SD card in SPI mode, fixed FSM. No CPU. CMD17 reads,
+// CMD24 single-sector writes (byte source via wr_index/wr_byte).
 // Init script: 80 idle clocks, CMD0 (idle), CMD8 (voltage), ACMD41 loop
 // (CMD55+CMD41) until ready, CMD58 (OCR, CCS bit -> block addressing).
 // Then CMD17 single-sector reads on request: req + sector -> 512 byte
@@ -12,6 +13,11 @@ module sd_spi #(parameter CLK_DIV = 4) (
     input  wire        miso,
     input  wire        req,
     input  wire [31:0] sector,
+    input  wire        wr_req,
+    input  wire [31:0] wr_sector,
+    input  wire [7:0]  wr_byte,
+    output reg  [8:0]  wr_index,
+    output reg         wr_done,
     output reg         busy, done, error, ready,
     output reg         byte_valid,
     output reg  [7:0]  byte_data,
@@ -46,8 +52,8 @@ module sd_spi #(parameter CLK_DIV = 4) (
     end
 
     localparam S_IDLE=0,S_PWR=1,S_CMD=2,S_R1=3,S_R7=4,S_OCR=5,S_ACMD=6,
-               S_WAITTOK=7,S_DATA=8,S_CRC=9,S_DONE=10,S_ERR=11,S_GAP=12;
-    reg [3:0]  state, after_cmd, after_gap;
+               S_WAITTOK=7,S_DATA=8,S_CRC=9,S_DONE=10,S_ERR=11,S_WDATA=12,S_WRESP=13,S_WBUSY=14;
+    reg [3:0]  state, after_cmd;
     reg [5:0]  cmd_idx;
     reg [31:0] cmd_arg;
     reg [7:0]  cmd_crc, r1;
@@ -67,9 +73,10 @@ module sd_spi #(parameter CLK_DIV = 4) (
         if (!rst_n) begin
             state<=S_PWR; cs_n<=1; busy<=1; done<=0; error<=0; ready<=0;
             byte_valid<=0; byte_data<=0; byte_index<=0; idle_clocks<=0;
+            wr_index<=0; wr_done<=0;
             spi_start<=0; tx_byte<=8'hFF; ccs<=0; timeout<=0;
         end else begin
-            done<=0; byte_valid<=0; spi_start<=0;
+            done<=0; wr_done<=0; byte_valid<=0; spi_start<=0;
             case (state)
             S_PWR: begin // 80+ clocks, CS high, MOSI high
                 cs_n<=1; tx_byte<=8'hFF;
@@ -89,7 +96,7 @@ module sd_spi #(parameter CLK_DIV = 4) (
                     default: tx_byte<=8'hFF;
                 endcase
                 spi_start<=1;
-                if (cmd_byte==6) begin cmd_byte<=0; timeout<=0; state<=after_cmd; end
+                if (cmd_byte==5) begin cmd_byte<=0; timeout<=0; state<=after_cmd; end // 6-byte frame; response polled in after_cmd
                 else cmd_byte<=cmd_byte+1;
             end
             S_R1: if (!phase && !spi_start) begin
@@ -99,6 +106,7 @@ module sd_spi #(parameter CLK_DIV = 4) (
                     else if (cmd_idx==55) send_cmd(41,32'h40000000,8'hFF,S_ACMD);
                     else if (cmd_idx==58) begin extra_cnt<=4; state<=S_OCR; end
                     else if (cmd_idx==17) begin timeout<=0; state<=S_WAITTOK; end
+                    else if (cmd_idx==24) begin data_cnt<=0; state<=S_WDATA; end
                     else state<=S_ERR;
                 end else if (timeout>200) state<=S_ERR;
                 else begin tx_byte<=8'hFF; spi_start<=1; timeout<=timeout+1; end
@@ -119,17 +127,42 @@ module sd_spi #(parameter CLK_DIV = 4) (
                 else begin tx_byte<=8'hFF; spi_start<=1; timeout<=timeout+1; end
             end
             S_OCR: if (!phase && !spi_start) begin
-                if (extra_cnt==4) ccs<=rx_byte[6];    // CCS in OCR byte 0
-                tx_byte<=8'hFF; spi_start<=1;
-                if (extra_cnt==1) begin ready<=1; busy<=0; cs_n<=1; state<=S_IDLE; end
-                extra_cnt<=extra_cnt-1;
+                if (extra_cnt==3) ccs<=rx_byte[6];    // OCR byte 0 just received (R1 was extra_cnt==4)
+                if (extra_cnt==0) begin ready<=1; busy<=0; cs_n<=1; state<=S_IDLE; end
+                else begin tx_byte<=8'hFF; spi_start<=1; extra_cnt<=extra_cnt-1; end
             end
             S_IDLE: begin
                 busy<=0; cs_n<=1;
-                if (req) begin
+                if (wr_req) begin
+                    busy<=1; cur_sector<=wr_sector;
+                    send_cmd(24, ccs?wr_sector:(wr_sector<<9), 8'hFF, S_R1);
+                end else if (req) begin
                     busy<=1; cur_sector<=sector;
                     send_cmd(17, ccs?sector:(sector<<9), 8'hFF, S_R1);
                 end
+            end
+            S_WDATA: if (!phase && !spi_start) begin
+                // byte 0 = FE token, 1..512 = data, 513..514 = CRC FF
+                if (data_cnt==0) begin tx_byte<=8'hFE; wr_index<=0; end
+                else if (data_cnt<=512) begin
+                    tx_byte<=wr_byte;              // byte for wr_index presented last cycle
+                    wr_index<=data_cnt[8:0];       // present next index
+                end else tx_byte<=8'hFF;
+                spi_start<=1;
+                if (data_cnt==514) begin timeout<=0; state<=S_WRESP; end
+                else data_cnt<=data_cnt+1;
+            end
+            S_WRESP: if (!phase && !spi_start) begin
+                if (timeout>0 && (rx_byte&8'h1F)==8'h05) begin
+                    timeout<=0; state<=S_WBUSY;
+                end else if (timeout>200) state<=S_ERR;
+                else begin tx_byte<=8'hFF; spi_start<=1; timeout<=timeout+1; end
+            end
+            S_WBUSY: if (!phase && !spi_start) begin
+                if (timeout>0 && rx_byte==8'hFF) begin
+                    cs_n<=1; busy<=0; wr_done<=1; state<=S_IDLE;
+                end else if (timeout>2000) state<=S_ERR;
+                else begin tx_byte<=8'hFF; spi_start<=1; timeout<=timeout+1; end
             end
             S_WAITTOK: if (!phase && !spi_start) begin
                 if (timeout>0 && rx_byte==8'hFE) begin
