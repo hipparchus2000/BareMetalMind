@@ -1,0 +1,1 @@
+BareMetalMind bundle (Raspberry Pi / Linux)\n1. Chat: ./chat-pi.sh\n2. Server: ./serve-pi.sh then curl http://127.0.0.1:8766/health\n3. SD card: see sd-tool/START-HERE-PI.txt (writing erases the card)\nSimulator only; tiny memorised-world model; hardware untested.\n

@@ -1,0 +1,1 @@
+See ../README.md. Chat: chat-windows.bat / ./chat-pi.sh. Server: serve-*. Tests: python3 -m unittest discover -s tests\n

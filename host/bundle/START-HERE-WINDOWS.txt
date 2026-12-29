@@ -1,0 +1,1 @@
+BareMetalMind bundle (Windows)\n1. Chat: double-click chat-windows.bat (needs Python 3.10+, py launcher)\n2. Server: serve-windows.bat then curl http://127.0.0.1:8766/health\n3. SD card: see sd-tool\START-HERE-WINDOWS.txt (writing erases the card)\nSimulator only; tiny memorised-world model; hardware untested.\n
