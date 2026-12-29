@@ -1,0 +1,4 @@
+BareMetalMind SD model tool — Windows
+Python 3, standard library only. Raw sectors, no FAT. Simulation-verified; no hardware boot claim yet (DDR+SD board slice queued).
+  py baremetalmind_sd.py --help
+Build/inspect/verify/simulate an image first. write-card erases the target card and requires --yes-erase-card.
